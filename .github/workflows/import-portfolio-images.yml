@@ -1,8 +1,8 @@
-name: Import portfolio images
+name: Import portfolio media
 on:
   push:
     branches: [main]
-    paths: ['portfolio-images.zip']
+    paths: ['portfolio-images.zip', 'portfolio-update.zip']
   workflow_dispatch:
 permissions:
   contents: write
@@ -17,32 +17,48 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
-      - name: Verify and extract approved images
+      - name: Verify and extract approved files
         shell: bash
         run: |
           python3 - <<'PY'
           from pathlib import Path
           from zipfile import ZipFile
+          import hashlib
           shots = 'rangos-menu simulacion personalizacion-mantis personalizacion-raton equipo genetica-inicial genetica-avanzada combate-equipo combate-cercano arena-general'.split()
-          allowed = {f'assets/screenshots/{s}.webp' for s in shots} | {'assets/profile/gym-pose-side.webp','assets/profile/gym-pose-front.webp'}
-          with ZipFile('portfolio-images.zip') as z:
+          images = {f'assets/screenshots/{s}.webp' for s in shots} | {'assets/profile/gym-pose-side.webp','assets/profile/gym-pose-front.webp'}
+          audio = 'assets/audio/lacrimosa.mp3'
+          package = Path('portfolio-update.zip')
+          if not package.is_file():
+              package = Path('portfolio-images.zip')
+          allowed = images | ({audio} if package.name == 'portfolio-update.zip' else set())
+          with ZipFile(package) as z:
               assert len(z.infolist()) == len(allowed)
               assert set(z.namelist()) == allowed
               for i in z.infolist():
-                  assert 12 <= i.file_size <= 5000000
+                  assert 12 <= i.file_size <= (10000000 if i.filename == audio else 5000000)
                   data = z.read(i)
-                  assert data[:4] == b'RIFF' and data[8:12] == b'WEBP'
+                  if i.filename == audio:
+                      assert hashlib.sha256(data).hexdigest() == '89f262fa40fb713859d2fe8c5210690ac467be02a2de9d7b390ff983c656aa1d'
+                  else:
+                      assert data[:4] == b'RIFF' and data[8:12] == b'WEBP'
                   p = Path(i.filename)
                   p.parent.mkdir(parents=True, exist_ok=True)
                   p.write_bytes(data)
+          if package.name == 'portfolio-update.zip':
+              p = Path('index.html')
+              html = p.read_text()
+              assert 'lacrimosa.mp3?v=5' in html or 'lacrimosa.mp3?v=320' in html
+              p.write_text(html.replace('lacrimosa.mp3?v=5','lacrimosa.mp3?v=320'))
           PY
-      - name: Commit images
+      - name: Commit media
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add assets/screenshots assets/profile
-          git rm portfolio-images.zip
-          git commit -m "Publish real gameplay screenshots and profile photos"
+          git add assets/screenshots assets/profile assets/audio/lacrimosa.mp3 index.html
+          for f in portfolio-update.zip portfolio-images.zip; do
+            if git ls-files --error-unmatch "$f" >/dev/null 2>&1; then git rm "$f"; fi
+          done
+          git commit -m "Publish real screenshots, profile photos and original audio"
           git push origin HEAD:main
       - name: Request Pages rebuild
         env:
