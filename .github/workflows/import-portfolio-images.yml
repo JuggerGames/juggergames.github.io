@@ -1,0 +1,50 @@
+name: Import portfolio images
+on:
+  push:
+    branches: [main]
+    paths: ['portfolio-images.zip']
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+concurrency:
+  group: portfolio-images
+  cancel-in-progress: false
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Verify and extract approved images
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          shots = 'rangos-menu simulacion personalizacion-mantis personalizacion-raton equipo genetica-inicial genetica-avanzada combate-equipo combate-cercano arena-general'.split()
+          allowed = {f'assets/screenshots/{s}.webp' for s in shots} | {'assets/profile/gym-pose-side.webp','assets/profile/gym-pose-front.webp'}
+          with ZipFile('portfolio-images.zip') as z:
+              assert len(z.infolist()) == len(allowed)
+              assert set(z.namelist()) == allowed
+              for i in z.infolist():
+                  assert 12 <= i.file_size <= 5000000
+                  data = z.read(i)
+                  assert data[:4] == b'RIFF' and data[8:12] == b'WEBP'
+                  p = Path(i.filename)
+                  p.parent.mkdir(parents=True, exist_ok=True)
+                  p.write_bytes(data)
+          PY
+      - name: Commit images
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add assets/screenshots assets/profile
+          git rm portfolio-images.zip
+          git commit -m "Publish real gameplay screenshots and profile photos"
+          git push origin HEAD:main
+      - name: Request Pages rebuild
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method POST "repos/${{ github.repository }}/pages/builds"
