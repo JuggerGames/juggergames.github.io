@@ -19,6 +19,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: main
+      - name: Install FFmpeg
+        run: |
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
       - name: Reassemble and encode
         shell: bash
         run: |
@@ -26,12 +32,15 @@ jobs:
           mkdir -p output
           cat assets/audio/lacrimosa.part{0..8}.bin > /tmp/lacrimosa.ogg
           test "$(wc -c < /tmp/lacrimosa.ogg)" -eq 6031321
+          echo "2481a9eefcd85c35ea1dd49ed00aa6b2fe6f1fd26ff2e4db2940a96ab936aa62  /tmp/lacrimosa.ogg" | sha256sum -c -
+          cp /tmp/lacrimosa.ogg output/lacrimosa.ogg
           ffmpeg -hide_banner -loglevel error -i /tmp/lacrimosa.ogg -c:a libmp3lame -b:a 128k output/lacrimosa.mp3
+          ffmpeg -v error -i output/lacrimosa.mp3 -f null -
           ffprobe -v error -show_entries format=duration,size -of default=noprint_wrappers=1 output/lacrimosa.mp3
       - uses: actions/upload-artifact@v4
         with:
           name: lacrimosa-web
-          path: output/lacrimosa.mp3
+          path: output/lacrimosa.*
       - name: Publish MP3 to main
         shell: bash
         run: |
@@ -39,8 +48,8 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git pull --rebase origin main
-          cp output/lacrimosa.mp3 assets/audio/lacrimosa.mp3
-          git add assets/audio/lacrimosa.mp3
+          cp output/lacrimosa.mp3 output/lacrimosa.ogg assets/audio/
+          git add assets/audio/lacrimosa.mp3 assets/audio/lacrimosa.ogg
           if git diff --cached --quiet; then exit 0; fi
           git commit -m "Add streaming-compatible Lacrimosa MP3"
           git push origin HEAD:main
