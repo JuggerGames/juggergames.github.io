@@ -1,0 +1,23 @@
+name: Prepare Lacrimosa for web streaming
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audio:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reassemble and encode
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p output
+          cat assets/audio/lacrimosa.part{0..8}.bin > /tmp/lacrimosa.ogg
+          test "$(wc -c < /tmp/lacrimosa.ogg)" -eq 6031321
+          ffmpeg -hide_banner -loglevel error -i /tmp/lacrimosa.ogg -c:a libmp3lame -b:a 128k output/lacrimosa.mp3
+          ffprobe -v error -show_entries format=duration,size -of default=noprint_wrappers=1 output/lacrimosa.mp3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lacrimosa-web
+          path: output/lacrimosa.mp3
